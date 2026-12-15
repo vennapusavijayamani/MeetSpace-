@@ -1,0 +1,238 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  PlusCircle,
+  Copy,
+  Check,
+  Video,
+  Link as LinkIcon,
+  Shield,
+  AlertCircle,
+} from 'lucide-react';
+import SidebarLayout from '../components/SidebarLayout';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../components/Toast';
+import { meetingAPI } from '../services/api';
+
+export default function CreateMeetingPage() {
+  const { user } = useAuth();
+  const { addToast } = useToast();
+  const navigate = useNavigate();
+
+  const [form, setForm] = useState({
+    title: `${user?.name || 'Team'}'s Meeting`,
+    description: '',
+    passcode: '',
+  });
+  const [error, setError] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [createdMeeting, setCreatedMeeting] = useState(null);
+  const [copiedField, setCopiedField] = useState('');
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    setError('');
+
+    if (!form.title.trim()) {
+      setError('Please enter a meeting title.');
+      return;
+    }
+
+    setCreating(true);
+    try {
+      const { data } = await meetingAPI.create({
+        title: form.title.trim(),
+        description: form.description.trim(),
+        passcode: form.passcode.trim(),
+        startImmediately: true,
+      });
+      const originLink = `${window.location.origin}/join/${data.meeting.meetingId}`;
+      setCreatedMeeting({ ...data.meeting, shareLink: originLink });
+      addToast('Meeting created! Share the ID or link with participants.', 'success');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to create meeting.');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleCopy = async (text, label) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(label);
+      addToast(`${label} copied to clipboard!`, 'success');
+      setTimeout(() => setCopiedField(''), 2000);
+    } catch {
+      addToast(text, 'info');
+    }
+  };
+
+  return (
+    <SidebarLayout>
+      <div className="page-header">
+        <div>
+          <h1>Create a New Meeting</h1>
+          <p>Configure your room details and generate a unique Meeting ID and invite link.</p>
+        </div>
+      </div>
+
+      <div className="two-col-grid">
+        <div className="card" style={{ padding: 28 }}>
+          <h2 style={{ fontSize: '1.2rem', marginBottom: 18 }}>Meeting Details</h2>
+
+          {error && (
+            <div className="alert alert-error">
+              <AlertCircle size={18} />
+              <span>{error}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleCreate}>
+            <div className="form-group">
+              <label htmlFor="meeting-title" className="form-label">
+                Meeting Title
+              </label>
+              <input
+                id="meeting-title"
+                type="text"
+                className="form-input"
+                placeholder="e.g., B.Tech Capstone Project Review"
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="meeting-desc" className="form-label">
+                Agenda / Description <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span>
+              </label>
+              <textarea
+                id="meeting-desc"
+                rows={3}
+                className="form-textarea"
+                placeholder="Brief agenda or notes for participants..."
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+              />
+            </div>
+
+            <div className="form-group">
+              <label htmlFor="meeting-passcode" className="form-label">
+                Room Passcode <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span>
+              </label>
+              <input
+                id="meeting-passcode"
+                type="text"
+                className="form-input"
+                placeholder="Leave blank for open invite link"
+                value={form.passcode}
+                onChange={(e) => setForm({ ...form, passcode: e.target.value })}
+              />
+            </div>
+
+            <button type="submit" className="btn btn-primary btn-lg" disabled={creating}>
+              <PlusCircle size={18} />
+              {creating ? 'Generating Room...' : 'Generate Meeting Room'}
+            </button>
+          </form>
+        </div>
+
+        <div className="card" style={{ padding: 28 }}>
+          <h2 style={{ fontSize: '1.2rem', marginBottom: 14 }}>Invitation & Launch</h2>
+
+          {!createdMeeting ? (
+            <div style={{ color: 'var(--text-secondary)', fontSize: '0.9375rem' }}>
+              <p style={{ marginBottom: 18 }}>
+                Once you generate a meeting, MeetSpace creates a cryptographically unique Meeting ID
+                and persists the session in MongoDB.
+              </p>
+              <div className="alert alert-info" style={{ marginBottom: 0 }}>
+                <Shield size={18} />
+                <span>As the creator, you automatically receive Host moderation privileges.</span>
+              </div>
+            </div>
+          ) : (
+            <div className="animate-fade-in">
+              <div className="alert alert-success">
+                <Check size={18} />
+                <span>Room &ldquo;{createdMeeting.title}&rdquo; is ready!</span>
+              </div>
+
+              <div className="share-box">
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 6 }}>
+                  Meeting ID
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    marginBottom: 16,
+                  }}
+                >
+                  <code style={{ fontSize: '1.2rem', fontWeight: 700, color: '#c4b5fd' }}>
+                    {createdMeeting.meetingId}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleCopy(createdMeeting.meetingId, 'Meeting ID')}
+                  >
+                    {copiedField === 'Meeting ID' ? <Check size={15} /> : <Copy size={15} />}
+                    Copy ID
+                  </button>
+                </div>
+
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 6 }}>
+                  Shareable Invite Link
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: '0.85rem',
+                      color: 'var(--text-secondary)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {createdMeeting.shareLink}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleCopy(createdMeeting.shareLink, 'Invite Link')}
+                  >
+                    {copiedField === 'Invite Link' ? <Check size={15} /> : <LinkIcon size={15} />}
+                    Copy Link
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 12, marginTop: 20 }}>
+                <button
+                  type="button"
+                  onClick={() => navigate(`/meeting/${createdMeeting.meetingId}`)}
+                  className="btn btn-primary btn-lg"
+                  style={{ flex: 1 }}
+                >
+                  <Video size={18} />
+                  Join Meeting Now
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </SidebarLayout>
+  );
+}
