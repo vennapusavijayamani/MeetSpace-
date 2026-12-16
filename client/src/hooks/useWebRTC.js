@@ -195,7 +195,7 @@ export function useWebRTC({
 
       // 3. Connect Socket.IO
       const token = localStorage.getItem('meetspace_token');
-      const socket = io('/', {
+      const socket = io(import.meta.env.VITE_API_URL, {
         auth: { token },
         transports: ['websocket', 'polling'],
       });
