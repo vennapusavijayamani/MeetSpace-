@@ -448,51 +448,73 @@ export function useWebRTC({
       videoEnabled: videoEnabledRef.current,
     });
   }, [meetingId]);
+const startScreenShare = useCallback(async () => {
+  if (
+    !navigator.mediaDevices ||
+    typeof navigator.mediaDevices.getDisplayMedia !== 'function'
+  ) {
+    onToastRef.current?.(
+      'Screen sharing is not supported on this mobile browser. Please use a supported desktop browser.',
+      'error'
+    );
+    return;
+  }
 
-  const startScreenShare = useCallback(async () => {
-    if (!navigator.mediaDevices?.getDisplayMedia) {
-      onToastRef.current?.('Screen sharing is not supported in this browser.', 'error');
-      return;
-    }
-    try {
-      const scrStream = await navigator.mediaDevices.getDisplayMedia({
-        video: { cursor: 'always' },
+  try {
+    const scrStream =
+      await navigator.mediaDevices.getDisplayMedia({
+        video: true,
         audio: false,
       });
-      const screenTrack = scrStream.getVideoTracks()[0];
-      screenStreamRef.current = scrStream;
-      setDisplayStream(scrStream);
-      setScreenSharing(true);
 
-      for (const [peerSocketId, pc] of peersRef.current.entries()) {
-        const videoSender = pc.getSenders().find((s) => s.track?.kind === 'video');
-        if (videoSender) {
-          await videoSender.replaceTrack(screenTrack);
-        } else {
-          pc.addTrack(screenTrack, scrStream);
-          try {
-            const offer = await pc.createOffer();
-            await pc.setLocalDescription(offer);
-            socketRef.current?.emit('webrtc-offer', { targetSocketId: peerSocketId, offer });
-          } catch {
-            // Ignore
-          }
-        }
-      }
+    const screenTrack = scrStream.getVideoTracks()[0];
 
-      screenTrack.onended = () => {
-        stopScreenShare();
-      };
-
-      socketRef.current?.emit('media-state-change', {
-        meetingId,
-        screenSharing: true,
-      });
-    } catch {
-      onToastRef.current?.('Screen sharing cancelled.', 'info');
+    if (!screenTrack) {
+      scrStream.getTracks().forEach((track) => track.stop());
+      throw new Error('No screen video track available.');
     }
-  }, [meetingId, stopScreenShare]);
 
+    screenStreamRef.current = scrStream;
+    setDisplayStream(scrStream);
+    setScreenSharing(true);
+
+    for (const [peerSocketId, pc] of peersRef.current.entries()) {
+      const videoSender = pc.getSenders().find(
+        (sender) => sender.track?.kind === 'video'
+      );
+
+      if (videoSender) {
+        await videoSender.replaceTrack(screenTrack);
+      } else {
+        pc.addTrack(screenTrack, scrStream);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+
+        socketRef.current?.emit('webrtc-offer', {
+          targetSocketId: peerSocketId,
+          offer,
+        });
+      }
+    }
+
+    screenTrack.onended = () => {
+      stopScreenShare();
+    };
+
+    socketRef.current?.emit('media-state-change', {
+      meetingId,
+      screenSharing: true,
+    });
+
+  } catch (error) {
+    console.error('[Screen Share Error]', error);
+
+    onToastRef.current?.(
+      `Unable to share screen: ${error.name || 'Error'} - ${error.message || 'Unknown error'}`,
+      'error'
+    );
+  }
+}, [meetingId, stopScreenShare]);
   const toggleScreenShare = useCallback(() => {
     if (screenSharing) {
       stopScreenShare();
